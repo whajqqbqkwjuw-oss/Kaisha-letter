@@ -1,7 +1,12 @@
+import {sorts,choices} from './options.js';
 import {$,api,card,status,fillChoices} from './main.js';
 const form = $('#filters'), list = $('#letters'), notice = $('#status');
 fillChoices(form);
-let page = 1, search = {}, sequence = 0;
+for (const [value,label] of Object.entries(sorts)) form.elements.sort.add(new Option(label,value));
+const params = new URLSearchParams(location.search);
+form.elements.q.value = (params.get('q') || '').slice(0,100);
+if (choices.category.includes(params.get('category'))) form.elements.category.value = params.get('category');
+let page = 1, search = Object.fromEntries(new FormData(form)), sequence = 0;
 async function load() {
   const generation = ++sequence;
   list.replaceChildren(); $('#pages').hidden = true; status(notice,'Loading letters…');

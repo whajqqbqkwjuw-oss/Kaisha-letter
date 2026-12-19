@@ -12,6 +12,7 @@ export function letterRoutes(service) {
   router.get('/:id/manage',manageLimit,c.manage);
   router.patch('/:id',manageLimit,requireJSON,c.edit);
   router.patch('/:id/privacy',manageLimit,requireJSON,c.changePrivacy);
+  router.patch('/:id/schedule',manageLimit,requireJSON,c.reschedule);
   router.post('/:id/regenerate-link',manageLimit,c.regenerate);
   router.post('/:id/revoke',manageLimit,c.revoke);
   router.delete('/:id',manageLimit,c.remove);

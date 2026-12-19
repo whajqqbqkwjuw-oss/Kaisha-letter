@@ -9,8 +9,8 @@ export const sample = {sender:'Aldwin',recipient:'Reader',title:'A letter [for y
 export function memoryModel(RealModel) {
   const docs = new Map();
   function query(read) {
-    let skip = 0, limit = Infinity;
-    const chain = {select:()=>chain,sort:()=>chain,maxTimeMS:()=>chain,lean:()=>chain,skip:n=>{skip=n;return chain;},limit:n=>{limit=n;return chain;},then:(resolve,reject)=>Promise.resolve().then(()=>read(skip,limit)).then(resolve,reject)};
+    let skip = 0, limit = Infinity, order = {};
+    const chain = {select:()=>chain,sort:value=>{order=value;return chain;},maxTimeMS:()=>chain,lean:()=>chain,skip:n=>{skip=n;return chain;},limit:n=>{limit=n;return chain;},then:(resolve,reject)=>Promise.resolve().then(()=>read(skip,limit,order)).then(resolve,reject)};
     return chain;
   }
   return class {
@@ -22,7 +22,20 @@ export function memoryModel(RealModel) {
     }
     static findOne(filter) { return query(() => docs.get(filter.publicId)); }
     static find(filter) {
-      return query((skip,limit) => [...docs.values()].filter(doc => doc.privacy === filter.privacy && doc.gallery === filter.gallery && doc.revoked === filter.revoked && (!doc.expiresAt || +doc.expiresAt > Date.now()) && (!filter.category || doc.category === filter.category) && (!filter.$and || filter.$and[0].$or.some(item => Object.entries(item).some(([key,regex]) => regex.test(doc[key] || ''))))).slice(skip,skip+limit));
+      function match(doc, query) {
+        return Object.entries(query).every(([key,value])=>{
+          if (key==='$and') return value.every(part=>match(doc,part));
+          if (key==='$or') return value.some(part=>match(doc,part));
+          if (value instanceof RegExp) return value.test(doc[key]||'');
+          if (value && '$gt' in Object(value)) return doc[key] != null && doc[key]>value.$gt;
+          if (value && '$lte' in Object(value)) return doc[key] != null && doc[key]<=value.$lte;
+          return value===null ? doc[key]==null : doc[key]===value;
+        });
+      }
+      return query((skip,limit,order) => [...docs.values()].filter(doc=>match(doc,filter)).sort((a,b)=>{
+        for (const [key,direction] of Object.entries(order)) {if(a[key]>b[key])return direction;if(a[key]<b[key])return -direction;}
+        return 0;
+      }).slice(skip,skip+limit));
     }
   };
 }

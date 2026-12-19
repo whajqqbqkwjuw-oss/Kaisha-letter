@@ -17,7 +17,7 @@ export async function catalog(root = musicRoot) {
         catch (err) { if (err.code === 'ENOENT') continue; throw err; }
         const id = digest(`${folder}/${entry.name}`);
         const title = match[1].replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-        tracks.push({id, title, url: `/api/music/${id}`, path, type: formats[match[2].toLowerCase()]});
+        tracks.push({id, title, collection: folder ? "custom" : "main", format: match[2].toUpperCase(), url: `/api/music/${id}`, path, type: formats[match[2].toLowerCase()]});
       }
     } catch (err) { if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err; }
   }

@@ -7,6 +7,7 @@ export function letterController(service) {
     gallery: async (req,res) => res.json(await service.gallery(req.query)),
     get: withId('get'), unlock: withId('unlock',body), manage: withId('manage',auth),
     edit: withId('edit',auth,body), changePrivacy: withId('changePrivacy',auth,body),
+    reschedule: withId('reschedule',auth,body),
     regenerate: withId('regenerate',auth), revoke: withId('revoke',auth),
     remove: async (req,res) => { await service.remove(req.params.id,auth(req)); res.sendStatus(204); }
   };

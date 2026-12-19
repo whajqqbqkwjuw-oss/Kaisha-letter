@@ -3,7 +3,7 @@ import { catalog, publicTrack, findTrack } from '../services/musicService.js';
 import { secret } from '../utils/validators.js';
 import { HttpError, requireThat } from '../utils/errors.js';
 const router = Router();
-router.get('/', async (_, res) => res.json({tracks: (await catalog()).map(publicTrack)}));
+router.get('/', async (_, res) => res.json({tracks: (await catalog()).map(track => ({...publicTrack(track),collection:track.collection,format:track.format}))}));
 router.get('/:id', async (req, res, next) => {
   requireThat(secret.test(req.params.id), 'Invalid track identifier.');
   const track = await findTrack(req.params.id);
