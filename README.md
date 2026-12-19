@@ -40,7 +40,7 @@ Use the branch containing the finished source if it isn't on your default branch
 3. Open `.env` in your editor. Paste the connection string **you obtain from MongoDB** immediately after `MONGODB_URI=`. Specify the application database in that URI. If you substitute a password into the URI, percent-encode special characters in the password; do not encode the entire URI. Do not commit or share `.env`.
 4. Start the app and visit `/api/health`. HTTP 200 and `{"status":"ok"}` indicate an active connection. Startup intentionally fails when the URI is absent, unreachable, or indexes cannot be initialized. There is no fallback database.
 
-`config/database.js` handles connection validation, reuse, and disconnect events. `server.js` waits for the model indexes before listening and closes MongoDB on shutdown. An expired letter is retained for creator management; it is not automatically deleted.
+`config/database.js` handles connection validation, reuse, and disconnect events. `server.js` waits for the model indexes before listening and closes MongoDB on shutdown. A custom expiration blocks recipients. Only letters explicitly marked for retention are automatically deleted; see §12.
 
 ## 4. Add music (optional)
 
@@ -112,20 +112,21 @@ The API is same-origin. JSON requests with a body require `Content-Type: applica
 | Method and route | Input | Success |
 |---|---|---|
 | `GET /api/health` | None | `200 {status:"ok"}` or `503 {status:"database-unavailable"}`. |
-| `GET /api/music` | None | `200 {tracks:[{id,title,url}]}`. |
+| `GET /api/music` | None | `200 {tracks:[{id,title,url,collection,format}]}`. |
 | `GET /api/music/:id` | Catalog ID (64 lowercase hex); optional `Range` header | `200` audio or `206` partial audio. `404` if unavailable, `416` if range is unsatisfiable. |
 | `POST /api/letters` | Full content and privacy, described below | `201 {letter,managementToken,shareToken?}`; save the management token immediately. |
-| `GET /api/letters/public` | Optional `q` (100 characters), `category`, `page` (1–9999) | `200 {letters,page,hasNext}`; up to nine cards without message bodies. |
+| `GET /api/letters/public` | Optional `q` (100 characters), `category`, `page` (1–9999), `sort` | `200 {letters,page,hasNext}`; up to nine cards without message bodies. |
 | `GET /api/letters/:id` | None | `200` reader view for public letters; `401` if protected. |
 | `POST /api/letters/:id/access` | Exactly one of `{shareToken}` or `{accessCode}` | `200` reader view; `403` for incorrect credentials, `410` for revoked/expired letters. |
 | `GET /api/letters/:id/manage` | Management authorization | `200` creator view including privacy, expiration, revocation status, and editable content. |
 | `PATCH /api/letters/:id` | Management authorization; subset of content fields | `200` updated creator view. |
 | `PATCH /api/letters/:id/privacy` | Management authorization; subset of privacy fields | `200 {letter,shareToken?}`; a fresh token when switching into private mode. |
+| `PATCH /api/letters/:id/schedule` | Management authorization; `{publicationLocal, timezone?}`. Set `publicationLocal: null` to cancel the schedule and publish immediately. | `200` updated creator view; `409` if no longer pending. |
 | `POST /api/letters/:id/regenerate-link` | Management authorization; no body | `200 {shareToken}`; invalidates previous link; `409` if not non-revoked and private. |
 | `POST /api/letters/:id/revoke` | Management authorization; no body | `200` creator view; revocation cannot be undone. |
 | `DELETE /api/letters/:id` | Management authorization; no body | `204` with no body. |
 
-**Content:** `sender` and `recipient` (1–80 characters), `title` (1–120), optional `description` (0–240), `message` (1–12,000, plain text with line breaks), `category` (`Love`, `Gratitude`, `Friendship`, `Celebration`, `Reflection`), `theme` (`Rose`, `Lavender`, `Sage`), `font` (`Serif`, `Classic`, `Modern`), `animation` (`Float`, `Fade`, `None`), `envelope` (`Blush`, `Cream`, `Lilac`), optional `music` (catalog ID or `null`). A reader view includes `track` (catalog item or `null`).
+**Content:** `sender` and `recipient` (1–80 characters), `title` (1–120), optional `description` (0–240), `message` (1–12,000, plain text with line breaks), `category` (any value from the [category library](public/js/options.js), including the original values), `theme` (`Rose`, `Lavender`, `Sage`), `font` (`Serif`, `Classic`, `Modern`), `animation` (`Float`, `Fade`, `None`), `envelope` (`Blush`, `Cream`, `Lilac`), optional `music` (catalog ID or `null`), `alignment` (`Left`, `Center`, `Right`), and `background` (`Plain`, `Lined`, `Tinted`). A reader view includes `track` (catalog item or `null`).
 
 **Privacy:** `privacy` is `public`, `private`, or `code`. Optional `gallery` is a boolean effective only for `public`. Optional `expiresAt` is a future ISO timestamp or `null`. Supply `accessCode` (8–128 characters) when entering `code` mode; on subsequent edits omit it to retain the existing code. Private-mode links use `/letter?id=<publicId>#<shareToken>`. Code-mode links omit the fragment; give the recipient the code separately.
 
@@ -162,6 +163,16 @@ Invalid data produces `400`, missing management credentials `401`, incorrect man
 - Access codes are salted and hashed with asynchronous scrypt. Use a strong, unique passphrase, not a reused password. Management and share tokens are random and only their hashes are persisted. Losing a management key means losing creator access; there is no account recovery. Anyone with the key can manage that specific letter.
 - Management keys and access codes are not persisted in localStorage. Creator credentials are held in the open page; save them in your password manager. Drafts are saved to this browser's localStorage and include the text you type. Don't use a shared device for sensitive drafts (clear site data when finished). Letters are stored in readable form in MongoDB, not end-to-end encrypted. Recipients can copy what they've already seen; revocation cannot take that copy back.
 - In production, use HTTPS at the proxy and do not log request bodies or Authorization headers. Keep dependency versions reviewed, back up MongoDB, restrict access, and test restores. Rate limits are IP-based and stored in process memory; use a shared limiter or an upstream abuse-control layer before scaling horizontally. The music catalog is public regardless of letter settings.
+
+## 12. Studio upgrade: scheduling, retention, and device-local data
+
+- **Scheduling does not send messages.** Copy the recipient link and send it yourself. A pending letter is excluded from the gallery and its recipient endpoint returns `404` until the scheduled time. Its creator can edit the schedule while it is pending. There is no worker or cron to restart: the server compares stored UTC instants on each read.
+- **Timezone:** Asia/Manila is the initial default. Local date/time API values use `YYYY-MM-DDTHH:mm` with an IANA `timezone`. Creation accepts `publicationLocal` (or `null` for immediate publication). Creation and privacy updates accept `expirationLocal` or the existing UTC `expiresAt`, not both. Skipped or repeated local minutes during DST changes are rejected. A timezone setting does not change already stored timestamps on its own.
+- **Five-hour retention:** The creation API opts in only with `retention: true`; the wizard shows the setting before publishing and enables it by default unless the creator changes their preferences. Immediate letters use server creation time plus **18,000,000 ms**. Scheduled letters use the current publication time plus that duration. Rescheduling moves this deadline; publishing a pending letter immediately starts its window then. Custom expiration cannot precede publication or go beyond that deadline.
+- **MongoDB TTL:** `letters.cleanupAt` has a partial TTL index with `expireAfterSeconds: 0`, filtered on `retention: true`. At the exact deadline the API rejects access, including management access. MongoDB's asynchronous TTL monitor deletes the entire matching document, including credential hashes, on a later pass; physical deletion is not guaranteed at the exact millisecond. Backups have separate retention policies. Existing records are not backfilled and are not enrolled in cleanup. No other collection is covered.
+- **Search:** The public search matches literal text across title, sender, recipient, category, and description; sort accepts `newest`, `oldest`, `alphabetical`, `updated`, `scheduled`, or `expiration`. Public results always exclude pending, revoked, and expired letters. The creator dashboard searches the local index rather than listing unowned records from MongoDB.
+- **My Letters, drafts, settings, favorites, and recent history:** These are scoped to this browser. My Letters keeps a local index of letters created or authenticated on this device, which can be stale if changed elsewhere. Loading a letter with its management key refreshes it from MongoDB. Recently Viewed records public reveals only. This is not an account or cross-device sync system. No management key, share token, or access code is stored in local storage. The local index can still contain titles and names; clear site data on shared devices.
+- **Browser test:** `tests/browser-smoke.mjs` runs against an isolated storage adapter and creates temporary WAV fixtures (removed on exit). Install Playwright tooling separately from production dependencies, for example on a machine with Chromium installed: `npm install --prefix /tmp/kaisha-browser playwright-core`; then run `KAISHA_BROWSER_DEPS=/tmp/kaisha-browser KAISHA_CHROMIUM_PATH=/path/to/chromium node tests/browser-smoke.mjs`. Device profiles emulate viewports and touch in Chromium; test on real Safari and Android hardware before rollout.
 
 ## Creator
 

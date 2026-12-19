@@ -19,7 +19,7 @@ export function createApp({service = letterService(), ready = databaseReady, pro
   app.use('/api/letters', (_req,_res,next) => ready() ? next() : next(new HttpError(503,'Database temporarily unavailable.')), letterRoutes(service));
   app.use('/api', () => { throw new HttpError(404,'API route not found.'); });
   for (const folder of ['assets','css','js']) app.use(`/${folder}`,express.static(`${root}${folder}`,{redirect:false}));
-  for (const page of ['index','create','letter','gallery','about','manage']) {
+  for (const page of ['index','create','letter','gallery','about','manage','categories','music-library','my-letters','scheduled','favorites','recent','settings','help']) {
     app.get([page === 'index' ? '/' : `/${page}`, `/${page}.html`], (_req,res) => {
       res.set('Cache-Control','no-cache').sendFile(`${root}${page}.html`);
     });

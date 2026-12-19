@@ -12,6 +12,9 @@ test('live MongoDB: indexes, persistence, privacy transitions and deletion', {sk
     await connection.asPromise();
     const model = connection.model('Letter',Letter.schema);
     await model.init();
+    const ttl = (await model.collection.indexes()).find(index=>index.key.cleanupAt===1);
+    assert.equal(ttl.expireAfterSeconds,0);
+    assert.deepEqual(ttl.partialFilterExpression,{retention:true});
     const service = letterService(model);
     const {letter,managementToken} = await service.create({...sample,privacy:'code',accessCode:'long-code'});
     const id = letter.publicId;
